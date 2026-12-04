@@ -1219,7 +1219,7 @@ placeInternal = function(name, pos, aim, rebuild, priority, shouldContinue, maxA
             pending.resolve = resolve
             table.insert(TDX._pendingPlaces, pending)
 
-            local timerArg = workspace:GetServerTimeNow()
+            local timerArg = os.clock()
             local ok2, res = pcall(function()
                 if aim and typeof(aim) == "Vector3" then
                     return PlaceTower:InvokeServer(timerArg, name, pos, rebuild and 1 or 0, aim)
