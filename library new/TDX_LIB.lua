@@ -1978,17 +1978,22 @@ function TDX:VoteMap(map, attempts)
             return true
         end
 
-        if state and state.CanChangeMaps == false then
-            break
+        if i == 1 then
+            task.wait(1)
+        else
+            if state and state.CanChangeMaps == false then
+                break
+            end
+            if MapChangeVoteCast then MapChangeVoteCast:FireServer(true) end
+            task.wait(1.5)
         end
-
-        if MapChangeVoteCast then MapChangeVoteCast:FireServer(true) end
-        task.wait(1.5)
     end
 
     if RequestTeleportToLobby then RequestTeleportToLobby:FireServer() end
     return false
 end
+
+
 
 function TDX:VoteDifficulty(diff)
     local vote = Remotes:FindFirstChild("DifficultyVoteCast")
