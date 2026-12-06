@@ -1194,28 +1194,16 @@ placeInternal = function(name, pos, aim, rebuild, priority, shouldContinue, maxA
 
         if not skipRest then
             local pending = { name = name, pos = pos, id = nil, resolve = nil }
-            local _, resolve, await = (function()
-                local d = { done = false, result = nil, event = Instance.new("BindableEvent") }
-                return d,
-                    function(v)
-                        if d.done then return end
-                        d.done = true
-                        d.result = v
-                        d.event:Fire()
-                    end,
-                    function(timeout)
-                        if d.done then return d.result end
-                        task.delay(timeout or 10, function()
-                            if not d.done then
-                                d.done = true
-                                d.result = nil
-                                d.event:Fire()
-                            end
-                        end)
-                        d.event.Event:Wait()
-                        return d.result
-                    end
-            end)()
+local _, resolve, await = (function() ... end)()
+pending.resolve = resolve
+table.insert(TDX._pendingPlaces, pending)
+local timerArg = os.clock()
+local ok2, res = pcall(function()
+    if aim and typeof(aim) == "Vector3" then
+        return PlaceTower:InvokeServer(timerArg, name, pos, 0, aim)
+    end
+    return PlaceTower:InvokeServer(timerArg, name, pos, 0)
+end)()
             pending.resolve = resolve
             table.insert(TDX._pendingPlaces, pending)
 
