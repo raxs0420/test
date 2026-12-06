@@ -1518,6 +1518,12 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         return nil
     end
 
+    pos = Vector3.new(
+        pos.X + (math.random() * 2 - 1) * 0.050,
+        pos.Y,
+        pos.Z + (math.random() * 2 - 1) * 0.040
+    )
+
     slotId = tonumber(slotId)
     if slotId == nil then
         slotId = TDX._placeCount + 1
