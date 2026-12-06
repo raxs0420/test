@@ -1193,48 +1193,58 @@ placeInternal = function(name, pos, aim, rebuild, priority, shouldContinue, maxA
         end
 
         if not skipRest then
-            local pending = { name = name, pos = pos, id = nil, resolve = nil }
-local _, resolve, await = (function() ... end)()
-pending.resolve = resolve
-table.insert(TDX._pendingPlaces, pending)
-local timerArg = os.clock()
-local ok2, res = pcall(function()
-    if aim and typeof(aim) == "Vector3" then
-        return PlaceTower:InvokeServer(timerArg, name, pos, 0, aim)
+    local pending = { name = name, pos = pos, id = nil, resolve = nil }
+    local d = { done = false, result = nil, event = Instance.new("BindableEvent") }
+    local function resolve(v)
+        if d.done then return end
+        d.done = true
+        d.result = v
+        d.event:Fire()
     end
-    return PlaceTower:InvokeServer(timerArg, name, pos, 0)
-end)()
-            pending.resolve = resolve
-            table.insert(TDX._pendingPlaces, pending)
-
-            local timerArg = os.clock()
-            local ok2, res = pcall(function()
-                if aim and typeof(aim) == "Vector3" then
-                    return PlaceTower:InvokeServer(timerArg, name, pos, rebuild and 1 or 0, aim)
-                end
-                return PlaceTower:InvokeServer(timerArg, name, pos, rebuild and 1 or 0)
-            end)
-
-            releasePlaceLock()
-
-            if ok2 and res == true then
-                local id = await(10)
-                if id then return id end
-                for i, p in ipairs(TDX._pendingPlaces) do
-                    if p == pending then table.remove(TDX._pendingPlaces, i) break end
-                end
-                return nil
+    local function await(timeout)
+        if d.done then return d.result end
+        task.delay(timeout or 10, function()
+            if not d.done then
+                d.done = true
+                d.result = nil
+                d.event:Fire()
             end
+        end)
+        d.event.Event:Wait()
+        return d.result
+    end
 
-            for i, p in ipairs(TDX._pendingPlaces) do
-                if p == pending then table.remove(TDX._pendingPlaces, i) break end
-            end
-            warnUser(string.format("Place rejected for %s (result %s), attempt %d/%d",
-                tostring(name), tostring(res), attempts, maxAttempts))
-            if attempts < maxAttempts then
-                task.wait(RETRY_DELAY)
-            end
+    pending.resolve = resolve
+    table.insert(TDX._pendingPlaces, pending)
+
+    local timerArg = os.clock()
+    local ok2, res = pcall(function()
+        if aim and typeof(aim) == "Vector3" then
+            return PlaceTower:InvokeServer(timerArg, name, pos, 0, aim)
         end
+        return PlaceTower:InvokeServer(timerArg, name, pos, 0)
+    end)
+
+    releasePlaceLock()
+
+    if ok2 and res == true then
+        local id = await(10)
+        if id then return id end
+        for i, p in ipairs(TDX._pendingPlaces) do
+            if p == pending then table.remove(TDX._pendingPlaces, i) break end
+        end
+        return nil
+    end
+
+    for i, p in ipairs(TDX._pendingPlaces) do
+        if p == pending then table.remove(TDX._pendingPlaces, i) break end
+    end
+    warnUser(string.format("Place rejected for %s (result %s), attempt %d/%d",
+        tostring(name), tostring(res), attempts, maxAttempts))
+    if attempts < maxAttempts then
+        task.wait(RETRY_DELAY)
+    end
+end
     end
     return nil
 end
