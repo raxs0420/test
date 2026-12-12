@@ -1959,34 +1959,44 @@ function TDX:VoteMap(map, attempts)
     attempts = attempts or 6
     local target = normalizeMapName(map)
 
+    if not MapVoteCast then
+        warnUser("VoteMap: MapVoteCast remote missing")
+        return false
+    end
+
+    local voteName = map
     local stateDeadline = tick() + 8
     while not _latestMapState and tick() < stateDeadline do
         task.wait(0.2)
     end
 
-    if not _latestMapState then
-        warnUser("VoteMap: map vote state never arrived, aborting")
-        return false
+    if _latestMapState and type(_latestMapState.Options) == "table" then
+        for _, name in ipairs(_latestMapState.Options) do
+            if normalizeMapName(name) == target then
+                voteName = name
+                break
+            end
+        end
     end
 
     for i = 1, attempts do
+        MapVoteCast:FireServer(voteName)
+        task.wait(0.5)
+
         local state = _latestMapState
         local found = false
-        local exactName = map
 
         if state and type(state.Options) == "table" then
             for _, name in ipairs(state.Options) do
                 if normalizeMapName(name) == target then
                     found = true
-                    exactName = name
+                    voteName = name
                     break
                 end
             end
         end
 
         if found then
-            if MapVoteCast then MapVoteCast:FireServer(exactName) end
-            task.wait(0.5)
             if MapVoteReady then MapVoteReady:FireServer() end
             task.wait(0.3)
             return true
@@ -1994,6 +2004,7 @@ function TDX:VoteMap(map, attempts)
 
         if state and state.CanChangeMaps == false then
             warnUser("VoteMap: map locked, cannot find target")
+            if RequestTeleportToLobby then RequestTeleportToLobby:FireServer() end
             return false
         end
 
@@ -2002,6 +2013,7 @@ function TDX:VoteMap(map, attempts)
     end
 
     warnUser("VoteMap: target '" .. tostring(map) .. "' never appeared after " .. attempts .. " tries")
+    if RequestTeleportToLobby then RequestTeleportToLobby:FireServer() end
     return false
 end
 
