@@ -1959,6 +1959,16 @@ function TDX:VoteMap(map, attempts)
     attempts = attempts or 6
     local target = normalizeMapName(map)
 
+    local stateDeadline = tick() + 8
+    while not _latestMapState and tick() < stateDeadline do
+        task.wait(0.2)
+    end
+
+    if not _latestMapState then
+        warnUser("VoteMap: map vote state never arrived, aborting")
+        return false
+    end
+
     for i = 1, attempts do
         local state = _latestMapState
         local found = false
@@ -1982,22 +1992,18 @@ function TDX:VoteMap(map, attempts)
             return true
         end
 
-        if i == 1 then
-            task.wait(1)
-        else
-            if state and state.CanChangeMaps == false then
-                break
-            end
-            if MapChangeVoteCast then MapChangeVoteCast:FireServer(true) end
-            task.wait(1.5)
+        if state and state.CanChangeMaps == false then
+            warnUser("VoteMap: map locked, cannot find target")
+            return false
         end
+
+        if MapChangeVoteCast then MapChangeVoteCast:FireServer(true) end
+        task.wait(1.5)
     end
 
-    if RequestTeleportToLobby then RequestTeleportToLobby:FireServer() end
+    warnUser("VoteMap: target '" .. tostring(map) .. "' never appeared after " .. attempts .. " tries")
     return false
 end
-
-
 
 function TDX:VoteDifficulty(diff)
     local vote = Remotes:FindFirstChild("DifficultyVoteCast")
