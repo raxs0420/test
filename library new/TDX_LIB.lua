@@ -1504,6 +1504,13 @@ function TDX:WaitTill(targetWave)
     log(string.format("WaitTill: reached wave %d", targetWave))
 end
 
+local function randomOffset(maxRadius, minRadius)
+    minRadius = minRadius or 0
+    local angle = math.random() * math.pi * 2
+    local r = math.sqrt(math.random() * (maxRadius * maxRadius - minRadius * minRadius) + minRadius * minRadius)
+    return math.cos(angle) * r, math.sin(angle) * r
+end
+
 function TDX:Place(name, timer, pos, rebuild, aim, slotId)
     name = tostring(name or "Unknown")
     timer = tonumber(timer) or 0
@@ -1518,16 +1525,26 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         return nil
     end
 
-    pos = Vector3.new(
-        pos.X + (math.random() * 2 - 1) * 0.020,
-        pos.Y,
-        pos.Z + (math.random() * 2 - 1) * 0.020
-    )
-
     slotId = tonumber(slotId)
     if slotId == nil then
         slotId = TDX._placeCount + 1
     end
+
+    TDX._retryCount = TDX._retryCount or {}
+    TDX._retryCount[slotId] = (TDX._retryCount[slotId] or 0) + 1
+    local retry = TDX._retryCount[slotId]
+
+    local baseRadius = 0.050
+    local maxRadius  = baseRadius * (1 + 0.5 * (retry - 1))
+    local minRadius  = 0.0
+
+    local dx, dz = randomOffset(maxRadius, minRadius)
+
+    pos = Vector3.new(
+        pos.X + dx,
+        pos.Y,
+        pos.Z + dz
+    )
 
     setStatus("placing " .. name .. " (slot " .. tostring(slotId) .. ")")
     action(string.format("PLACE %s slot=%s rebuild=%s", name, tostring(slotId), tostring(rebuild)))
@@ -1584,8 +1601,8 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         recordedId = slotId,
     }
 
-    log(string.format("Placed %s (slot %s -> ID %s, auto-replace %s)",
-        name, tostring(slotId), tostring(newId), tostring(rebuild)))
+    log(string.format("Placed %s (slot %s -> ID %s, retry=%d, offset=(%.4f, %.4f), auto-replace %s)",
+        name, tostring(slotId), tostring(newId), retry, dx, dz, tostring(rebuild)))
     return newId
 end
 
