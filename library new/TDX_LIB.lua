@@ -1519,9 +1519,9 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
     end
 
     pos = Vector3.new(
-        pos.X + (math.random() * 2 - 1) * 0.050,
+        pos.X + (math.random() * 2 - 1) * 0.020,
         pos.Y,
-        pos.Z + (math.random() * 2 - 1) * 0.040
+        pos.Z + (math.random() * 2 - 1) * 0.020
     )
 
     slotId = tonumber(slotId)
