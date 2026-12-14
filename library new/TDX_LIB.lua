@@ -1530,15 +1530,7 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         slotId = TDX._placeCount + 1
     end
 
-    TDX._retryCount = TDX._retryCount or {}
-    TDX._retryCount[slotId] = (TDX._retryCount[slotId] or 0) + 1
-    local retry = TDX._retryCount[slotId]
-
-    local baseRadius = 0.050
-    local maxRadius  = baseRadius * (1 + 0.5 * (retry - 1))
-    local minRadius  = 0.0
-
-    local dx, dz = randomOffset(maxRadius, minRadius)
+    local dx, dz = randomOffset(0.050, 0.0)
 
     pos = Vector3.new(
         pos.X + dx,
@@ -1601,8 +1593,8 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         recordedId = slotId,
     }
 
-    log(string.format("Placed %s (slot %s -> ID %s, retry=%d, offset=(%.4f, %.4f), auto-replace %s)",
-        name, tostring(slotId), tostring(newId), retry, dx, dz, tostring(rebuild)))
+    log(string.format("Placed %s (slot %s -> ID %s, offset=(%.4f, %.4f), auto-replace %s)",
+        name, tostring(slotId), tostring(newId), dx, dz, tostring(rebuild)))
     return newId
 end
 
