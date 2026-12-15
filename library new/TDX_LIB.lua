@@ -398,6 +398,7 @@ end
 local TDX = {}
 TDX._initialized = true
 
+TDX.GameSpeed = 1
 TDX._levelCache = {}
 TDX._targetCache = {}
 TDX._aliveState = {}
