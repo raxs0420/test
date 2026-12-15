@@ -18,6 +18,13 @@ local IDLE_POLL = 0.01
 local PLACE_MAX_ATTEMPTS = 5
 local DEBUG_MAX = 1000
 local REBUILD_WAIT = 7
+
+local GameSpeedMultiplier = 1
+
+local function scaledRebuildWait()
+    return REBUILD_WAIT / (GameSpeedMultiplier > 0 and GameSpeedMultiplier or 1)
+end
+
 local MAX_PATH_LEVEL = 5
 local INTERNAL_SELL_FLUSH = 0.1
 
@@ -967,7 +974,7 @@ local function doRebuildSlot(slotId)
     if not s then return end
     if not s.deadId or not s.autoReplace then return end
     if s.awaitingGameRevive then return end
-    if (tick() - (s.deathTime or 0)) < REBUILD_WAIT then return end
+    if (tick() - (s.deathTime or 0)) < scaledRebuildWait() then return end
 
     local deadId = s.deadId
     local targetT = math.min(s.deathLevel and s.deathLevel[1] or 0, MAX_PATH_LEVEL)
@@ -1094,7 +1101,7 @@ ensureWorker = function()
                             elseif s.actualId ~= s.deadId then
                                 s.deadId = nil
                                 table.insert(toRemove, i)
-                            elseif (tick() - (s.deathTime or 0)) >= REBUILD_WAIT then
+                            elseif (tick() - (s.deathTime or 0)) >= scaledRebuildWait() then
                                 if not chosen then
                                     chosen = { index = i, slotId = sid }
                                 end
@@ -1112,7 +1119,7 @@ ensureWorker = function()
                                 and chosenSlot.deadId
                                 and chosenSlot.autoReplace
                                 and not chosenSlot.awaitingGameRevive
-                                and (tick() - (chosenSlot.deathTime or 0)) >= REBUILD_WAIT
+                                and (tick() - (chosenSlot.deathTime or 0)) >= scaledRebuildWait()
 
                             if chosenValid then
                                 queueRemove(chosen.slotId)
@@ -1433,7 +1440,7 @@ local function onTBVoidHit(rawHash)
     if cur then
         cur.deadId = hash
         cur.deathLevel = { peakT, peakB }
-        cur.deathTime = tick() - REBUILD_WAIT
+        cur.deathTime = tick() - scaledRebuildWait()
         cur.autoReplace = true
         cur.awaitingGameRevive = false
         cur.peakT = peakT
@@ -2188,6 +2195,20 @@ startCoinCollector = function()
 end
 
 task.spawn(startCoinCollector)
+
+do
+    local speedEvent = Remotes:FindFirstChild("SpeedMultiplierChanged")
+        or Remotes:WaitForChild("SpeedMultiplierChanged", 5)
+    if speedEvent then
+        speedEvent.OnClientEvent:Connect(function(mult)
+            mult = tonumber(mult)
+            if mult and mult > 0 then
+                GameSpeedMultiplier = mult
+                log(string.format("Game speed -> %.2fx (rebuild timers scaled)", mult))
+            end
+        end)
+    end
+end
 
 local VirtualUser = game:GetService("VirtualUser")
 local function setupAntiAFK()
