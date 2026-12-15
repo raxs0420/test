@@ -2201,13 +2201,15 @@ do
     local speedEvent = Remotes:FindFirstChild("SpeedMultiplierChanged")
         or Remotes:WaitForChild("SpeedMultiplierChanged", 5)
     if speedEvent then
-        speedEvent.OnClientEvent:Connect(function(mult)
-            mult = tonumber(mult)
-            if mult and mult > 0 then
-                GameSpeedMultiplier = mult
-                log(string.format("Game speed -> %.2fx (rebuild timers scaled)", mult))
-            end
-        end)
+    speedEvent.OnClientEvent:Connect(function(mult)
+        mult = tonumber(mult)
+        if mult and mult > 0 then
+            GameSpeedMultiplier = mult
+            TDX.GameSpeed = mult
+            log(string.format("Game speed -> %.2fx (rebuild timers scaled)", mult))
+        end
+    end)
+
     end
 end
 
