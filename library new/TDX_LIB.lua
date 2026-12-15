@@ -2101,7 +2101,7 @@ function TDX:ForceRebuild(slotId)
     if slot.awaitingGameRevive and slot.actualId then
         slot.awaitingGameRevive = false
         slot.deadId = slot.actualId
-        slot.deathTime = tick() - REBUILD_WAIT
+        slot.deathTime = tick() - scaledRebuildWait()
         slot.deathLevel = { slot.peakT or 0, slot.peakB or 0 }
         action("FORCE REBUILD slot=" .. tostring(slotId))
         queueAdd(slotId)
@@ -2110,7 +2110,7 @@ function TDX:ForceRebuild(slotId)
     end
 
     if slot.deadId then
-        slot.deathTime = tick() - REBUILD_WAIT
+        slot.deathTime = tick() - scaledRebuildWait()
         action("FORCE REBUILD slot=" .. tostring(slotId))
         queueAdd(slotId)
         ensureWorker()
