@@ -3477,49 +3477,56 @@ local function getHangarTowers(needBottomBelow3)
 end
 
 local function getEnemyClusterPosition(enemies)
+    if #enemies == 0 then return nil end
+    local RADIUS = 25
     local bestPos, bestCount = nil, 0
     for _, center in ipairs(enemies) do
         local count = 0
+        local sumPos = Vector3.zero
         for _, other in ipairs(enemies) do
-            if (center.Position - other.Position).Magnitude <= 6 then
+            if (center.Position - other.Position).Magnitude <= RADIUS then
                 count = count + 1
+                sumPos = sumPos + other.Position
             end
         end
         if count > bestCount then
             bestCount = count
-            bestPos = center.Position
+            bestPos = sumPos / count
         end
     end
     return bestPos
 end
 
-local function getFurthestPathNode()
+local function getFurthestEnemyAlongPath(enemies)
+    if #enemies == 0 then return nil end
+    local bestEnemy, bestPct = nil, -1
+    for _, enemy in ipairs(enemies) do
+        local pct = getPathProgress(enemy)
+        if pct and pct > bestPct then
+            bestPct = pct
+            bestEnemy = enemy
+        end
+    end
+    return bestEnemy
+end
+
+local function getClosestPathNodeToPosition(position)
     local nodes = getPathNodes()
     if #nodes == 0 then return nil end
-    local gameFolder = workspace:FindFirstChild("Game")
-    local basePos = nil
-    if gameFolder then
-        local base = gameFolder:FindFirstChild("Base")
-        if base and base:FindFirstChild("Base") then
-            basePos = base.Base.Position
-        end
-    end
-    if not basePos then
-        local myTower = nil
-        for part, data in pairs(towers) do
-            if data.owned and part.Parent then myTower = part.Position break end
-        end
-        basePos = myTower or nodes[1]
-    end
-    local best, bestDist = nil, -1
+    local best, bestDist = nil, math.huge
     for _, pos in ipairs(nodes) do
-        local d = (pos - basePos).Magnitude
-        if d > bestDist then
+        local d = (pos - position).Magnitude
+        if d < bestDist then
             bestDist = d
             best = pos
         end
     end
     return best
+end
+
+local function getPathProgress(enemy)
+    local pct, path = PathCalc.GetEnemyPct(enemy)
+    return pct
 end
 
 local function runHangarRelocate()
@@ -3531,8 +3538,9 @@ local function runHangarRelocate()
             if settings.hangarRelocateMode == "groups" then
                 targetPos = getEnemyClusterPosition(enemies)
             else
-                if #enemies > 0 then
-                    targetPos = enemies[1].Position
+                local furthestEnemy = getFurthestEnemyAlongPath(enemies)
+                if furthestEnemy then
+                    targetPos = furthestEnemy.Position
                 end
             end
             if targetPos then
@@ -3568,10 +3576,15 @@ local function runHangarSummon()
                     end
                 end
                 if not targetPos then
-                    targetPos = getFurthestPathNode()
+                    local gameFolder = workspace:FindFirstChild("Game")
+                    local map = gameFolder and gameFolder:FindFirstChild("Map")
+                    local path = map and map:FindFirstChild("Path")
+                    local endNode = path and path:FindFirstChild("End")
+                    if endNode then
+                        targetPos = endNode.Position
+                    end
                 end
                 if targetPos then
-                    targetPos = targetPos + Vector3.new(0, 1, 0)
                     for _, h in ipairs(hangars) do
                         task.spawn(function()
                             local req = getTowerUseAbilityRequest()
@@ -4054,12 +4067,14 @@ do
             local playerChar = characters and characters:FindFirstChild(LocalPlayer.Name)
             local head = playerChar and playerChar:FindFirstChild("Head")
             if head then
-                local pos = head.Position - Vector3.new(0, 3, 0)
-                settings.hangarSummonPosition = {pos.X, pos.Y, pos.Z}
-                summonSetBtn.Text = "CLEAR"
-                summonSetBtn.BackgroundColor3 = Color3.fromRGB(45, 100, 55)
-                summonSetBtn.TextColor3 = Color3.fromRGB(130, 220, 130)
-                ssbStroke.Color = Color3.fromRGB(60, 130, 70)
+                local closestNode = getClosestPathNodeToPosition(head.Position)
+                if closestNode then
+                    settings.hangarSummonPosition = {closestNode.X, closestNode.Y, closestNode.Z}
+                    summonSetBtn.Text = "CLEAR"
+                    summonSetBtn.BackgroundColor3 = Color3.fromRGB(45, 100, 55)
+                    summonSetBtn.TextColor3 = Color3.fromRGB(130, 220, 130)
+                    ssbStroke.Color = Color3.fromRGB(60, 130, 70)
+                end
             end
         end
         saveSettings()
@@ -5166,7 +5181,10 @@ function isBossModel(model)
     return false
 end
 
-function shouldRemoveAnim(animName) return not animName:lower():find("death") end
+function shouldRemoveAnim(animName)
+    local lower = animName:lower()
+    return not lower:find("death") and not lower:find("spawn")
+end
 
 function isAnimationObject(obj)
     return obj:IsA("Animation") or obj:IsA("KeyframeSequence") or obj:IsA("CurveAnimation")
@@ -5208,10 +5226,30 @@ function scanAnimFoldersBatch()
     return removed
 end
 
+function isExcludedPathEntity(inst)
+    if not inst then return false end
+    local shared = ReplicatedStorage:FindFirstChild("TDX_Shared")
+    local common = shared and shared:FindFirstChild("Common")
+    local resources = common and common:FindFirstChild("Resources")
+    local pathEntities = resources and resources:FindFirstChild("PathEntities")
+    local models = pathEntities and pathEntities:FindFirstChild("Models")
+    local hangar = models and models:FindFirstChild("Hangar")
+    local dropPod = hangar and hangar:FindFirstChild("RailGuardianDropPod")
+    if not dropPod then return false end
+    local current = inst
+    while current do
+        if current == dropPod then return true end
+        current = current.Parent
+    end
+    return false
+end
+
 function removeAnimationsFromFolder(folder, removedCount)
     removedCount = removedCount or 0
     if not folder then return removedCount end
+    if isExcludedPathEntity(folder) then return removedCount end
     for _, desc in ipairs(folder:GetDescendants()) do
+        if isExcludedPathEntity(desc) then continue end
         if desc.Name == "DeathExplodePart" then
             pcall(function() desc:Destroy() end)
             removedCount = removedCount + 1
