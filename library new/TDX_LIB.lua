@@ -865,7 +865,7 @@ local function startAutoRejoin()
     stateChanged.OnClientEvent:Connect(function(state)
     if triggered or state ~= "EndScreen" then return end
     local rec = getgenv().TDX_RECORDER or {}
-    if rec.AutoRejoin == false then return end
+    if rec.AutoRejoin ~= true then return end
         triggered = true
         action("ENDSCREEN detected, rejoining in 5s")
         setStatus("auto-rejoin pending")
