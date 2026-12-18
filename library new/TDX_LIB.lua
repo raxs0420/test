@@ -423,8 +423,10 @@ TDX._isRebuildingQueue = false
 TDX._aliveWaiters = {}
 TDX._levelWaiters = {}
 TDX._targetWaiters = {}
-TDX._upgradeShopLevels = {}   
-TDX._upgradeShopReady  = {}
+TDX._upgradeShopLevels = {}
+TDX._upgradeShopReady  = {}     
+TDX._upgradeShopQueue  = {}
+TDX._upgradeShopRunning = false 
 
 local tbVoidPending = {}
 
@@ -1529,7 +1531,7 @@ function TDX:WaitTill(targetWave)
     log(string.format("WaitTill: reached wave %d", targetWave))
 end
 
-function TDX:UpgradeShopEntry(tower, upgrade, targetLevel, timeoutPerAttempt)
+function TDX:_UpgradeShopEntry(tower, upgrade, targetLevel, timeoutPerAttempt)
     if not UpgradeShopOperationRequest then
         warnUser("UpgradeShopOperationRequest remote missing")
         return false
@@ -1582,44 +1584,44 @@ function TDX:UpgradeShopEntry(tower, upgrade, targetLevel, timeoutPerAttempt)
     end
 end
 
-function TDX:RunUpgradeShop(config)
-    if type(config) ~= "table" then
-        warnUser("RunUpgradeShop: config table required")
-        return false
-    end
-
-    log(string.format("UpgradeShop: starting %d entries", #config))
-
-    for i, entry in ipairs(config) do
-        local tower = entry.tower
-        local upgrade = entry.upgrade
-        local count = tonumber(entry.count) or 1
-
-        if not tower or not upgrade then
-            warnUser(string.format("UpgradeShop: entry %d missing tower/upgrade", i))
-        else
-            local startLvl = 0
-            local have = TDX._upgradeShopLevels[tower] and TDX._upgradeShopLevels[tower][upgrade]
-            if TDX._upgradeShopReady[tower] and TDX._upgradeShopReady[tower][upgrade] and have then
-                startLvl = have
-            end
-
-            local target = count
-            if startLvl >= target then
-                log(string.format("UpgradeShop: %s %s already at %d, skipping",
-                    tower, upgrade, startLvl))
-            else
-                local ok = TDX:UpgradeShopEntry(tower, upgrade, target, RETRY_DELAY)
-                if not ok then
-                    warnUser(string.format("UpgradeShop: %s %s -> %d failed, aborting",
-                        tower, upgrade, target))
-                    return false
+local function upgradeShopWorker()
+    if TDX._upgradeShopRunning then return end
+    TDX._upgradeShopRunning = true
+    task.defer(function()
+        while #TDX._upgradeShopQueue > 0 do
+            local entry = table.remove(TDX._upgradeShopQueue, 1)
+            if type(entry) == "table" and entry.tower and entry.upgrade then
+                local count = tonumber(entry.count) or 1
+                local startLvl = 0
+                local have = TDX._upgradeShopLevels[entry.tower]
+                    and TDX._upgradeShopLevels[entry.tower][entry.upgrade]
+                if TDX._upgradeShopReady[entry.tower]
+                    and TDX._upgradeShopReady[entry.tower][entry.upgrade]
+                    and have then
+                    startLvl = have
+                end
+                local target = entry.absolute and count or (startLvl + count)
+                if startLvl < target then
+                    TDX:_UpgradeShopEntry(entry.tower, entry.upgrade, target, RETRY_DELAY)
+                else
+                    log(string.format("UpgradeShop: %s %s already at %d, skipping",
+                        entry.tower, entry.upgrade, startLvl))
                 end
             end
         end
-    end
+        TDX._upgradeShopRunning = false
+    end)
+end
 
-    log("UpgradeShop: all entries complete")
+function TDX:QueueUpgradeShop(config)
+    if type(config) ~= "table" then
+        warnUser("QueueUpgradeShop: config table required")
+        return false
+    end
+    for _, entry in ipairs(config) do
+        table.insert(TDX._upgradeShopQueue, entry)
+    end
+    upgradeShopWorker()
     return true
 end
 
@@ -2259,6 +2261,7 @@ function TDX:Reset()
     TDX._targetWaiters = {}
     TDX._upgradeShopLevels = {}
     TDX._upgradeShopReady = {}
+    TDX._upgradeShopQueue = {}
     TDX._placeLock = false
     TDX._rebuildUrgent = 0
     TDX._deadSlotCounter = -1
@@ -2307,6 +2310,25 @@ startCoinCollector = function()
 end
 
 task.spawn(startCoinCollector)
+
+task.spawn(function()
+    local lastTable = nil
+    while true do
+        local cfg = _G.UpgradeShop
+        if type(cfg) == "table" and cfg ~= lastTable then
+            lastTable = cfg
+            local snapshot = {}
+            for _, entry in ipairs(cfg) do
+                table.insert(snapshot, entry)
+            end
+            if #snapshot > 0 then
+                log(string.format("_G.UpgradeShop: queuing %d entries", #snapshot))
+                TDX:QueueUpgradeShop(snapshot)
+            end
+        end
+        task.wait(0.25)
+    end
+end)
 
 do
     local speedEvent = Remotes:FindFirstChild("SpeedMultiplierChanged")
