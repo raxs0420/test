@@ -64,8 +64,8 @@ local MapVoteReady = Remotes:FindFirstChild("MapVoteReady")
 local MapChangeVoteCast = Remotes:FindFirstChild("MapChangeVoteCast")
 local RequestTeleportToLobby = Remotes:FindFirstChild("RequestTeleportToLobby")
 local CoinDropEvent = Remotes:FindFirstChild("NewCoinDropEvent")
-local UpgradeShopOperationRequest = Remotes:FindFirstChild("UpgradeShopOperationRequest")
-local UpgradeShopDataUpdate = Remotes:FindFirstChild("UpgradeShopDataUpdate")
+local UpgradeShopOperationRequest = grab(Remotes, "UpgradeShopOperationRequest", 5)
+local UpgradeShopDataUpdate = grab(Remotes, "UpgradeShopDataUpdate", 5)
 
 local _latestMapState = nil
 if MapVoteStateUpdate then
