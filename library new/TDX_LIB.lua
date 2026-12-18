@@ -319,6 +319,21 @@ end
 
 createDebugUI()
 
+getgenv().TDX_DebugUI_Toggle = function(visible)
+    if _debugScroll then
+        local gui = _debugScroll:FindFirstAncestorOfClass("ScreenGui")
+        if gui then
+            if visible == nil then
+                gui.Enabled = not gui.Enabled
+            else
+                gui.Enabled = visible == true
+            end
+            return gui.Enabled
+        end
+    end
+    return false
+end
+
 local AutoSkipActive = false
 local ReverseAutoSkipActive = false
 local CurrentWave = 0
