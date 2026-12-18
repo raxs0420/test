@@ -64,6 +64,8 @@ local MapVoteReady = Remotes:FindFirstChild("MapVoteReady")
 local MapChangeVoteCast = Remotes:FindFirstChild("MapChangeVoteCast")
 local RequestTeleportToLobby = Remotes:FindFirstChild("RequestTeleportToLobby")
 local CoinDropEvent = Remotes:FindFirstChild("NewCoinDropEvent")
+local UpgradeShopOperationRequest = Remotes:FindFirstChild("UpgradeShopOperationRequest")
+local UpgradeShopDataUpdate = Remotes:FindFirstChild("UpgradeShopDataUpdate")
 
 local _latestMapState = nil
 if MapVoteStateUpdate then
@@ -421,6 +423,8 @@ TDX._isRebuildingQueue = false
 TDX._aliveWaiters = {}
 TDX._levelWaiters = {}
 TDX._targetWaiters = {}
+TDX._upgradeShopLevels = {}   
+TDX._upgradeShopReady  = {}
 
 local tbVoidPending = {}
 
@@ -723,6 +727,19 @@ if SkipWaveVoteStateUpdate then
         if yes and yes >= 1 then
             TDX._skipSuccess = true
         end
+    end)
+end
+
+if UpgradeShopDataUpdate then
+    UpgradeShopDataUpdate.OnClientEvent:Connect(function(id, tower, upgrade, level)
+        if type(tower) ~= "string" or type(upgrade) ~= "string" then return end
+        level = tonumber(level) or 0
+
+        TDX._upgradeShopLevels[tower] = TDX._upgradeShopLevels[tower] or {}
+        TDX._upgradeShopReady[tower]  = TDX._upgradeShopReady[tower]  or {}
+
+        TDX._upgradeShopLevels[tower][upgrade] = level
+        TDX._upgradeShopReady[tower][upgrade]  = true
     end)
 end
 
@@ -1512,6 +1529,100 @@ function TDX:WaitTill(targetWave)
     log(string.format("WaitTill: reached wave %d", targetWave))
 end
 
+function TDX:UpgradeShopEntry(tower, upgrade, targetLevel, timeoutPerAttempt)
+    if not UpgradeShopOperationRequest then
+        warnUser("UpgradeShopOperationRequest remote missing")
+        return false
+    end
+
+    timeoutPerAttempt = timeoutPerAttempt or RETRY_DELAY
+    targetLevel = tonumber(targetLevel) or 1
+
+    TDX._upgradeShopLevels[tower] = TDX._upgradeShopLevels[tower] or {}
+    TDX._upgradeShopReady[tower]  = TDX._upgradeShopReady[tower]  or {}
+
+    local cur = TDX._upgradeShopLevels[tower][upgrade]
+    if TDX._upgradeShopReady[tower][upgrade] and cur and cur >= targetLevel then
+        return true
+    end
+
+    local attempts = 0
+    while true do
+        attempts = attempts + 1
+        setStatus(string.format("upgrade shop %s %s -> %d", tower, upgrade, targetLevel))
+
+        local ok, err = pcall(function()
+            UpgradeShopOperationRequest:InvokeServer(tower, upgrade, nil)
+        end)
+        if not ok then
+            warnUser(string.format("UpgradeShop invoke failed for %s/%s: %s",
+                tower, upgrade, tostring(err)))
+        end
+
+        local deadline = tick() + timeoutPerAttempt
+        local confirmed = false
+        while tick() < deadline do
+            local lvl = TDX._upgradeShopLevels[tower][upgrade]
+            if TDX._upgradeShopReady[tower][upgrade] and lvl and lvl >= targetLevel then
+                confirmed = true
+                break
+            end
+            task.wait(0.05)
+        end
+
+        if confirmed then
+            action(string.format("UpgradeShop: %s %s -> %d OK (attempt %d)",
+                tower, upgrade, targetLevel, attempts))
+            return true
+        end
+
+        retryMsg(string.format("UpgradeShop: %s %s -> %d not confirmed, retry #%d",
+            tower, upgrade, targetLevel, attempts))
+        task.wait(RETRY_DELAY)
+    end
+end
+
+function TDX:RunUpgradeShop(config)
+    if type(config) ~= "table" then
+        warnUser("RunUpgradeShop: config table required")
+        return false
+    end
+
+    log(string.format("UpgradeShop: starting %d entries", #config))
+
+    for i, entry in ipairs(config) do
+        local tower = entry.tower
+        local upgrade = entry.upgrade
+        local count = tonumber(entry.count) or 1
+
+        if not tower or not upgrade then
+            warnUser(string.format("UpgradeShop: entry %d missing tower/upgrade", i))
+        else
+            local startLvl = 0
+            local have = TDX._upgradeShopLevels[tower] and TDX._upgradeShopLevels[tower][upgrade]
+            if TDX._upgradeShopReady[tower] and TDX._upgradeShopReady[tower][upgrade] and have then
+                startLvl = have
+            end
+
+            local target = count
+            if startLvl >= target then
+                log(string.format("UpgradeShop: %s %s already at %d, skipping",
+                    tower, upgrade, startLvl))
+            else
+                local ok = TDX:UpgradeShopEntry(tower, upgrade, target, RETRY_DELAY)
+                if not ok then
+                    warnUser(string.format("UpgradeShop: %s %s -> %d failed, aborting",
+                        tower, upgrade, target))
+                    return false
+                end
+            end
+        end
+    end
+
+    log("UpgradeShop: all entries complete")
+    return true
+end
+
 local function randomOffset(maxRadius, minRadius)
     minRadius = minRadius or 0
     local angle = math.random() * math.pi * 2
@@ -2146,6 +2257,8 @@ function TDX:Reset()
     TDX._aliveWaiters = {}
     TDX._levelWaiters = {}
     TDX._targetWaiters = {}
+    TDX._upgradeShopLevels = {}
+    TDX._upgradeShopReady = {}
     TDX._placeLock = false
     TDX._rebuildUrgent = 0
     TDX._deadSlotCounter = -1
