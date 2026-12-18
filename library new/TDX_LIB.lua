@@ -32,6 +32,13 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 
+task.spawn(function()
+    while true do
+        pcall(function() LocalPlayer:SetAttribute("VIP", true) end)
+        task.wait(5)
+    end
+end)
+
 local function grab(parent, name, timeout)
     local c = parent:FindFirstChild(name)
     if c then return c end
