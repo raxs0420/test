@@ -323,6 +323,15 @@ getgenv().TDX_DebugUI_Toggle = function(visible)
     if _debugScroll then
         local gui = _debugScroll:FindFirstAncestorOfClass("ScreenGui")
         if gui then
+            local panel = gui:FindFirstChild("Panel")
+            if panel then
+                if visible == nil then
+                    panel.Visible = not panel.Visible
+                else
+                    panel.Visible = visible == true
+                end
+                return panel.Visible
+            end
             if visible == nil then
                 gui.Enabled = not gui.Enabled
             else
