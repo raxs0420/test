@@ -1540,16 +1540,15 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         slotId = TDX._placeCount + 1
     end
 
-    local offMax = PLACE_OFFSET_MAX
-    local offMin = PLACE_OFFSET_MIN
-    if type(_G.PlaceOffsetMax) == "number" then offMax = _G.PlaceOffsetMax end
-    if type(_G.PlaceOffsetMin) == "number" then offMin = _G.PlaceOffsetMin end
-    if offMin > offMax then offMin = offMax end
-    if offMax < 0 then offMax = 0 end
+local offMax, offMin = 0.050, 0.0
+if type(_G.PlaceOffsetMax) == "number" then offMax = _G.PlaceOffsetMax end
+if type(_G.PlaceOffsetMin) == "number" then offMin = _G.PlaceOffsetMin end
+if offMin > offMax then offMin = offMax end
+if offMax < 0 then offMax = 0 end
 
-    local dx, dz = randomOffset(offMax, offMin)
-    pos = Vector3.new(
-        pos.X + dx, pos.Y, pos.Z + dz
+local dx, dz = randomOffset(offMax, offMin)
+pos = Vector3.new(
+    pos.X + dx, pos.Y, pos.Z + dz
     )
 
     setStatus("placing " .. name .. " (slot " .. tostring(slotId) .. ")")
