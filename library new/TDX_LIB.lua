@@ -1,3 +1,5 @@
+repeat wait() until game:IsLoaded() and game.Players.LocalPlayer
+
 if getgenv and getgenv().TDX and getgenv().TDX._initialized then
     return getgenv().TDX
 end
