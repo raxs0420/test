@@ -27,6 +27,8 @@ end
 
 local MAX_PATH_LEVEL = 5
 local INTERNAL_SELL_FLUSH = 0.1
+local PLACE_OFFSET_MAX = tonumber(_recSettings.PlaceOffsetMax) or 0.050
+local PLACE_OFFSET_MIN = tonumber(_recSettings.PlaceOffsetMin) or 0.0
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1538,12 +1540,16 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         slotId = TDX._placeCount + 1
     end
 
-    local dx, dz = randomOffset(0.050, 0.0)
+    local offMax = PLACE_OFFSET_MAX
+    local offMin = PLACE_OFFSET_MIN
+    if type(_G.PlaceOffsetMax) == "number" then offMax = _G.PlaceOffsetMax end
+    if type(_G.PlaceOffsetMin) == "number" then offMin = _G.PlaceOffsetMin end
+    if offMin > offMax then offMin = offMax end
+    if offMax < 0 then offMax = 0 end
 
+    local dx, dz = randomOffset(offMax, offMin)
     pos = Vector3.new(
-        pos.X + dx,
-        pos.Y,
-        pos.Z + dz
+        pos.X + dx, pos.Y, pos.Z + dz
     )
 
     setStatus("placing " .. name .. " (slot " .. tostring(slotId) .. ")")
@@ -1560,8 +1566,7 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
             log(string.format("Slot %s rebuild cancelled by explicit place", tostring(slotId)))
         end
         if existing.actualId and TDX._aliveState[existing.actualId] == true then
-            log(string.format("Slot %s already alive (ID %s), skipping place",
-                tostring(slotId), tostring(existing.actualId)))
+            log(string.format("Slot %s already alive (ID %s), skipping place", tostring(slotId), tostring(existing.actualId)))
             return existing.actualId
         end
     end
@@ -1576,7 +1581,6 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
     TDX._idRemap[slotId] = newId
     TDX._aliveState[newId] = true
     TDX._levelCache[newId] = { 0, 0 }
-
     TDX._slots[slotId] = {
         name = name,
         pos = pos,
@@ -1594,15 +1598,12 @@ function TDX:Place(name, timer, pos, rebuild, aim, slotId)
         restoring = false,
         awaitingGameRevive = false,
     }
-
     TDX._placeHistory[slotId] = {
         name = name,
         actualId = newId,
         recordedId = slotId,
     }
-
-    log(string.format("Placed %s (slot %s -> ID %s, offset=(%.4f, %.4f), auto-replace %s)",
-        name, tostring(slotId), tostring(newId), dx, dz, tostring(rebuild)))
+    log(string.format("Placed %s (slot %s -> ID %s, offset=(%.4f, %.4f), auto-replace %s)", name, tostring(slotId), tostring(newId), dx, dz, tostring(rebuild)))
     return newId
 end
 
