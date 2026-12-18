@@ -27,8 +27,6 @@ end
 
 local MAX_PATH_LEVEL = 5
 local INTERNAL_SELL_FLUSH = 0.1
-local PLACE_OFFSET_MAX = tonumber(_recSettings.PlaceOffsetMax) or 0.050
-local PLACE_OFFSET_MIN = tonumber(_recSettings.PlaceOffsetMin) or 0.0
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
