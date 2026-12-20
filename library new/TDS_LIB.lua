@@ -848,17 +848,11 @@ end
 start_wave_tracker()
 
 function do_place_tower(t_name, t_pos)
-    local rx = math.random(-99, 99) / 1000000
-    local rz = math.random(-99, 99) / 1000000
-    local fx = t_pos.X + rx
-    local fz = t_pos.Z + rz
-    local fy = t_pos.Y + 10
-
     while true do
         local ok, res = pcall(function()
             return remote_func:InvokeServer("Troops", "Place", {
                 Rotation = CFrame.new(),
-                Position = Vector3.new(fx, fy, fz)
+                Position = t_pos
             }, t_name)
         end)
 
