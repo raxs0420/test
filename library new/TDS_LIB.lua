@@ -527,6 +527,12 @@ function rejoin_match()
                     local act_match = Difficulty and Difficulty:match("^Act(%d+)")
                     if GameMode == "Halloween2026" and act_match then
                         payload = { difficulty = Difficulty, night = tonumber(act_match), count = 1, mode = "halloween2026" }
+                    elseif GameMode == "Xmas2023" then
+                        if Difficulty == "Xmas2023Easy" or modeToUse == "Xmas2023Easy" or DisplayName == "Xmas2023Easy" then
+                            payload = { difficulty = "Xmas2023Easy", mode = "winter", count = 1 }
+                        else
+                            payload = { difficulty = Difficulty or DisplayName, mode = "winter", count = 1 }
+                        end
                     elseif modeToUse == "PizzaParty" then payload = { mode = "halloween", count = 1 }
                     elseif modeToUse == "Hardcore" then payload = { mode = "hardcore", difficulty = "Easy", count = 1 }
                     elseif modeToUse == "Voidcore" then payload = { mode = "hardcore", difficulty = "Hard", count = 1 }
@@ -1310,6 +1316,21 @@ function TDS:Mode(difficulty)
             until success
             return true
         end
+    end
+
+    if difficulty == "Xmas2023" or difficulty == "Xmas2023Easy" then
+        local remote = replicated_storage:WaitForChild("RemoteFunction")
+        local success = false
+        repeat
+            local ok, result = pcall(function()
+                return remote:InvokeServer("Multiplayer", "v2:start", {
+                    difficulty = difficulty, mode = "winter", count = 1
+                })
+            end)
+            if ok and check_res_ok(result) then success = true
+            else task.wait(2) end
+        until success
+        return true
     end
 
     if difficulty == "Trial" then
