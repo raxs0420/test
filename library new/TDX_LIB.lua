@@ -457,9 +457,9 @@ TDX._aliveWaiters = {}
 TDX._levelWaiters = {}
 TDX._targetWaiters = {}
 TDX._upgradeShopLevels = {}
-TDX._upgradeShopReady  = {}     
+TDX._upgradeShopReady  = {}
 TDX._upgradeShopQueue  = {}
-TDX._upgradeShopRunning = false 
+TDX._upgradeShopRunning = false
 
 local tbVoidPending = {}
 
@@ -984,14 +984,30 @@ local function awaitAlive(slotId)
         local slot = TDX._slots[slotId]
         if not slot then return nil end
         if slotReady(slot) then return slot.actualId end
+
         if not slot.autoReplace and not slot.actualId then return nil end
-        if not slot.autoReplace and slot.actualId and TDX._aliveState[slot.actualId] == false then return nil end
+        if not slot.autoReplace and slot.actualId and TDX._aliveState[slot.actualId] == false then
+            return nil
+        end
+
+        if slot.autoReplace and slot.deadId and not slot.awaitingGameRevive then
+            local inQueue = false
+            for _, id in ipairs(TDX._rebuildQueue) do
+                if id == slotId then inQueue = true break end
+            end
+            if not inQueue and (tick() - (slot.deathTime or 0)) >= scaledRebuildWait() then
+                queueAdd(slotId)
+                ensureWorker()
+            end
+        end
+
         if not announced then
             setStatus("waiting on slot " .. tostring(slotId))
             action(string.format("waiting for slot %s to be ready", tostring(slotId)))
             announced = true
         end
-        awaitEvent(TDX._aliveWaiters, slotId)
+
+        awaitEvent(TDX._aliveWaiters, slotId, 2)
     end
 end
 
@@ -1035,6 +1051,23 @@ local function doRebuildSlot(slotId)
     local targetT = math.min(s.deathLevel and s.deathLevel[1] or 0, MAX_PATH_LEVEL)
     local targetB = math.min(s.deathLevel and s.deathLevel[2] or 0, MAX_PATH_LEVEL)
 
+    local function abandon(reason)
+        local cur = TDX._slots[slotId]
+        if not cur then return end
+        if not cur.autoReplace and not cur.deadId and not cur.restoring then return end
+        warnUser(string.format("Slot %s (%s) abandoned: %s",
+            tostring(slotId), tostring(cur.name), tostring(reason)))
+        cur.autoReplace = false
+        cur.deadId = nil
+        cur.deathLevel = nil
+        cur.deathTime = nil
+        cur.failCount = 0
+        cur.restoring = false
+        cur.awaitingGameRevive = false
+        queueRemove(slotId)
+        resolveKey(TDX._aliveWaiters, slotId)
+    end
+
     log(string.format("Auto-replacing slot %s: %s -> restore %d/%d",
         tostring(slotId), tostring(s.name), targetT, targetB))
     setStatus("rebuilding slot " .. tostring(slotId) .. " (" .. tostring(s.name) .. ")")
@@ -1053,6 +1086,7 @@ local function doRebuildSlot(slotId)
     end
 
     if not sl then return end
+
     if sl.deadId ~= deadId then
         if sl.deadId == nil and sl.actualId == newId then
             log(string.format("Slot %s already updated by factory event", tostring(slotId)))
@@ -1061,6 +1095,7 @@ local function doRebuildSlot(slotId)
             return
         end
     end
+
     if not newId then
         local cur = TDX._slots[slotId]
         if not cur or cur.deadId ~= deadId or cur.awaitingGameRevive then
@@ -1070,14 +1105,7 @@ local function doRebuildSlot(slotId)
 
         cur.failCount = (cur.failCount or 0) + 1
         if cur.failCount >= 2 then
-            warnUser(string.format("Slot %s failed to rebuild 2 times, abandoning", tostring(slotId)))
-            cur.deadId = nil
-            cur.deathLevel = nil
-            cur.deathTime = nil
-            cur.failCount = 0
-            cur.autoReplace = false
-            queueRemove(slotId)
-            resolveKey(TDX._aliveWaiters, slotId)
+            abandon("place failed 2 times")
         else
             log(string.format("Slot %s place failed (1/2), requeuing", tostring(slotId)))
             cur.deathTime = tick()
@@ -1115,18 +1143,27 @@ local function doRebuildSlot(slotId)
 
         if not ok2 then
             warnUser("restoreLevel error:", restoreResult)
-        elseif restoreResult == false and restoreReason == "wrong_path" then
+        elseif restoreResult == false then
             local cur = TDX._slots[slotId]
-            if cur then
-                warnUser(string.format("Slot %s (%s) restore went to wrong path - abandoning slot",
-                    tostring(slotId), tostring(cur.name)))
-                cur.autoReplace = false
-                cur.deadId = nil
-                cur.deathLevel = nil
-                cur.deathTime = nil
-                cur.failCount = 0
-                queueRemove(slotId)
-                resolveKey(TDX._aliveWaiters, slotId)
+            if cur and cur.autoReplace then
+                if restoreReason == "wrong_path" then
+                    abandon("restore went to wrong path")
+                elseif restoreReason == "died" then
+                    if cur.deadId and not cur.awaitingGameRevive then
+                        local inQueue = false
+                        for _, id in ipairs(TDX._rebuildQueue) do
+                            if id == slotId then inQueue = true break end
+                        end
+                        if not inQueue then
+                            queueAdd(slotId)
+                            ensureWorker()
+                        end
+                    end
+                elseif restoreReason == "unconfirmed" then
+                    log(string.format("Slot %s restore unconfirmed, keeping current level",
+                        tostring(slotId)))
+                elseif restoreReason == "abandoned" or restoreReason == "state_changed" or restoreReason == "gone" then
+                end
             end
         end
     end
@@ -1206,6 +1243,35 @@ ensureWorker = function()
         end
     end)
 end
+
+task.spawn(function()
+    while true do
+        task.wait(2)
+        local ok, err = pcall(function()
+            if #TDX._rebuildQueue > 0 and not TDX._rebuildWorkerRunning then
+                warnUser("Watchdog: worker not running with non-empty queue — restarting")
+                ensureWorker()
+            end
+
+            for slotId, slot in pairs(TDX._slots) do
+                if slot.autoReplace and slot.deadId and not slot.awaitingGameRevive then
+                    local inQueue = false
+                    for _, id in ipairs(TDX._rebuildQueue) do
+                        if id == slotId then inQueue = true break end
+                    end
+                    if not inQueue and (tick() - (slot.deathTime or 0)) >= scaledRebuildWait() then
+                        log(string.format("Watchdog: re-queueing orphaned slot %s", tostring(slotId)))
+                        queueAdd(slotId)
+                        ensureWorker()
+                    end
+                end
+            end
+        end)
+        if not ok then
+            warnUser("Watchdog error:", err)
+        end
+    end
+end)
 
 placeInternal = function(name, pos, aim, rebuild, priority, shouldContinue, maxAttemptsOverride)
     if not PlaceTower then return nil end
@@ -1319,12 +1385,19 @@ restoreLevel = function(slotId, targetT, targetB)
     targetT = math.min(targetT or 0, MAX_PATH_LEVEL)
     targetB = math.min(targetB or 0, MAX_PATH_LEVEL)
 
+    local unconfirmed = 0
+
     while true do
         local s = TDX._slots[slotId]
         if not s or s.actualId ~= actual then return false, "state_changed" end
+        if not s.autoReplace then return false, "abandoned" end
 
         local lvl = TDX._levelCache[actual] or { 0, 0 }
         if lvl[1] >= targetT and lvl[2] >= targetB then return true end
+
+        if TDX._aliveState[actual] == false then
+            return false, "died"
+        end
 
         local patch, need, otherPatch
         local remainingT = targetT - lvl[1]
@@ -1355,6 +1428,7 @@ restoreLevel = function(slotId, targetT, targetB)
         end
 
         if after then
+            unconfirmed = 0
             local reqIncrease   = (after[patch] or 0)      - (lvl[patch] or 0)
             local otherIncrease = (after[otherPatch] or 0) - (lvl[otherPatch] or 0)
             if reqIncrease <= 0 and otherIncrease > 0 then
@@ -1365,10 +1439,17 @@ restoreLevel = function(slotId, targetT, targetB)
                 return false, "wrong_path"
             end
         else
+            unconfirmed = unconfirmed + 1
             log(string.format(
-                "Restore unconfirmed slot %s (ID %s) patch %d (%d/%d -> %d/%d) - backing off",
+                "Restore unconfirmed slot %s (ID %s) patch %d (%d/%d -> %d/%d) attempt %d",
                 tostring(slotId), tostring(actual), patch,
-                lvl[1], lvl[2], targetT, targetB))
+                lvl[1], lvl[2], targetT, targetB, unconfirmed))
+            if unconfirmed >= 5 then
+                warnUser(string.format(
+                    "Restore unconfirmed %d times on slot %s — aborting restore",
+                    unconfirmed, tostring(slotId)))
+                return false, "unconfirmed"
+            end
             task.wait(0.8)
         end
     end
@@ -1380,7 +1461,7 @@ local function isTowerUbered(hash)
     local exp = t[hash]
     if not exp then return false end
     if tick() >= exp then
-        t[hash] = nil  
+        t[hash] = nil
         return false
     end
     return true
@@ -1388,19 +1469,19 @@ end
 
 task.spawn(function()
     local connectedEvent = nil
-    
+
     while true do
         if not connectedEvent then
             local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
             local applyBuffEvent = remotes and remotes:FindFirstChild("TowerApplyBuffData")
-            
+
             if applyBuffEvent then
                 connectedEvent = applyBuffEvent
                 log("Booster Uber protection: Connected to TowerApplyBuffData")
-                
+
                 applyBuffEvent.OnClientEvent:Connect(function(...)
                     local args = {...}
-                    
+
                     for _, arg in ipairs(args) do
                         if type(arg) == "table" then
                             local buffs = {}
@@ -1409,27 +1490,27 @@ task.spawn(function()
                             else
                                 table.insert(buffs, arg)
                             end
-                            
+
                             for _, buff in ipairs(buffs) do
                                 local buffName = tostring(buff.Name)
-                                
+
                                 if buffName == "PVPUberFieldBuff" or buffName:find("PVPUberField") then
                                     local tHash = tonumber(buff.TowerHash)
                                     local cHash = tonumber(buff.Hash)
-                                    
+
                                     local t = getgenv().TDX_UberedTowers
                                     if not t then
                                         t = {}
                                         getgenv().TDX_UberedTowers = t
                                     end
-                                    
+
                                     local newExp = tick() + 15
-                                    
+
                                     if tHash then
                                         t[tHash] = math.max(t[tHash] or 0, newExp)
                                         log(string.format("Booster applied to target ID %s - protected for 15s", tostring(tHash)))
                                     end
-                                    
+
                                     if cHash and cHash ~= tHash then
                                         t[cHash] = math.max(t[cHash] or 0, newExp)
                                     end
@@ -1442,11 +1523,11 @@ task.spawn(function()
         else
             if not connectedEvent.Parent or not connectedEvent.Parent.Parent then
                 log("Booster Uber protection: Remote lost (trying to reconnect)")
-                connectedEvent = nil 
+                connectedEvent = nil
             end
         end
-        
-        task.wait(2) 
+
+        task.wait(2)
     end
 end)
 
@@ -2310,12 +2391,12 @@ processCoinQueue = function()
     task.spawn(function()
         while #CoinQueue > 0 do
             local coinId = table.remove(CoinQueue, 1)
-            
+
             if coinId then
                 task.wait(0.3)
-                
+
                 local collectRemote = Remotes:FindFirstChild("ClientsideCoinCollectedEvent")
-            
+
                 if not collectRemote then
                     collectRemote = Remotes:WaitForChild("ClientsideCoinCollectedEvent", 5)
                 end
@@ -2335,10 +2416,10 @@ startCoinCollector = function()
     if not CoinDropEvent then return end
     CoinDropEvent.OnClientEvent:Connect(function(data)
         if type(data) ~= "table" then return end
-        
+
         local coinId = data[1]
         if coinId == nil then return end
-        
+
         table.insert(CoinQueue, coinId)
         processCoinQueue()
     end)
